@@ -253,15 +253,15 @@
   }
 
   .progress-fill {
-    @apply h-full bg-gradient-to-r from-pink-300 to-pink-500 rounded-full transition-all duration-600;
+    @apply h-full bg-linear-to-r from-pink-300 to-pink-500 rounded-full transition-all duration-600;
   }
 
   .progress-fill.near-complete {
-    @apply bg-gradient-to-r from-mint-300 to-mint-500;
+    @apply bg-linear-to-r from-mint-300 to-mint-500;
   }
 
   .progress-fill.over-budget {
-    @apply bg-gradient-to-r from-peach-400 to-peach-600;
+    @apply bg-linear-to-r from-peach-400 to-peach-600;
   }
 }
 

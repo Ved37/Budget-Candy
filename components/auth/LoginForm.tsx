@@ -60,7 +60,7 @@ export function LoginForm() {
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-pink-50 via-lavender-50 to-mint-50 p-4">
+    <div className="min-h-screen flex items-center justify-center bg-linear-to-br from-pink-50 via-lavender-50 to-mint-50 p-4">
       <div className="w-full max-w-md">
         {/* Header */}
         <div className="text-center mb-8">
@@ -117,7 +117,7 @@ export function LoginForm() {
             <button
               type="submit"
               disabled={isLoading}
-              className="w-full py-3 bg-gradient-to-r from-pink-400 via-pink-400 to-lavender-400 text-white font-bold rounded-xl hover:from-pink-500 hover:via-pink-500 hover:to-lavender-500 disabled:opacity-50 disabled:cursor-not-allowed transition-all shadow-lg hover:shadow-xl"
+              className="w-full py-3 bg-linear-to-r from-pink-400 via-pink-400 to-lavender-400 text-white font-bold rounded-xl hover:from-pink-500 hover:via-pink-500 hover:to-lavender-500 disabled:opacity-50 disabled:cursor-not-allowed transition-all shadow-lg hover:shadow-xl"
             >
               {isLoading ? "Signing in..." : "Sign In"}
             </button>

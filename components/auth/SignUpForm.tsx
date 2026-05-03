@@ -145,7 +145,7 @@ export function SignUpForm() {
             <button
               type="submit"
               disabled={isLoading}
-              className="w-full py-3 bg-gradient-to-r from-pink-400 via-pink-400 to-lavender-400 text-white font-bold rounded-xl hover:from-pink-500 hover:via-pink-500 hover:to-lavender-500 disabled:opacity-50 disabled:cursor-not-allowed transition-all shadow-lg hover:shadow-xl"
+              className="w-full py-3 bg-linear-to-r from-pink-400 via-pink-400 to-lavender-400 text-white font-bold rounded-xl hover:from-pink-500 hover:via-pink-500 hover:to-lavender-500 disabled:opacity-50 disabled:cursor-not-allowed transition-all shadow-lg hover:shadow-xl"
             >
               {isLoading ? "Creating Account..." : "Sign Up"}
             </button>
