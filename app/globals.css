@@ -1,26 +1,318 @@
+@import url("https://fonts.googleapis.com/css2?family=Modak&family=Fascinate+Inline&family=DynaPuff:wght@400;700&family=Ribeye&family=Fredoka:wght@400;500;600;700&family=DM+Mono:wght@400;500&display=swap");
 @import "tailwindcss";
 
-:root {
-  --background: #ffffff;
-  --foreground: #171717;
+@theme {
+  /* CORE COTTON CANDY PINKS */
+  --color-pink-50: #fff0f5;
+  --color-pink-100: #ffd6e7;
+  --color-pink-200: #ffb3d0;
+  --color-pink-300: #ff8fb8;
+  --color-pink-400: #ff6ba0;
+  --color-pink-500: #ff4785;
+  --color-pink-600: #e0306e;
+  --color-pink-700: #b82259;
+  --color-pink-800: #8c1544;
+  --color-pink-900: #5c0a2c;
+
+  /* LAVENDER SECONDARY ACCENT */
+  --color-lavender-50: #f5f0ff;
+  --color-lavender-100: #e8d9ff;
+  --color-lavender-200: #d4b8ff;
+  --color-lavender-300: #bb92ff;
+  --color-lavender-400: #a06eff;
+  --color-lavender-500: #8b52f5;
+  --color-lavender-600: #7038d4;
+  --color-lavender-700: #5526a8;
+  --color-lavender-800: #3c1880;
+  --color-lavender-900: #250f57;
+
+  /* MINT POSITIVE INCOME GREEN STATES */
+  --color-mint-50: #edfdf6;
+  --color-mint-100: #c9f7e3;
+  --color-mint-200: #97efc8;
+  --color-mint-300: #5fe0a8;
+  --color-mint-400: #30cc8a;
+  --color-mint-500: #18b574;
+  --color-mint-600: #0d9460;
+  --color-mint-700: #097049;
+  --color-mint-800: #064d33;
+  --color-mint-900: #032d1e;
+
+  /* PEACH WARNINGS EXPENSES */
+  --color-peach-50: #fff5ee;
+  --color-peach-100: #ffe4cc;
+  --color-peach-200: #ffc89a;
+  --color-peach-300: #ffa568;
+  --color-peach-400: #ff8040;
+  --color-peach-500: #f5621a;
+  --color-peach-600: #d44a0e;
+  --color-peach-700: #a83707;
+  --color-peach-800: #7c2704;
+  --color-peach-900: #4f1802;
+
+  /* BORDERS */
+  --border-soft: rgba(200, 100, 150, 0.18);
+  --border-medium: rgba(180, 60, 120, 0.28);
+  --border-strong: rgba(140, 30, 90, 0.4);
+  --text-on-dark: #ffeef5;
+
+  /* SEMANTIC ALIASES */
+  --color-bg-page: #fff0f5;
+  --color-bg-card: #ffffff;
+  --color-bg-surface: #ffd6e7;
+  --color-bg-input: #ffffff;
+  --color-text-primary: #3d0e22;
+  --color-text-secondary: #9c4068;
+  --color-text-muted: #c47a99;
+  --color-income: #18b574;
+  --color-expense: #f5621a;
+  --color-debt: #e84c7d;
+  --color-savings: #8b52f5;
+  --color-gic: #d45de0;
+
+  /* TYPOGRAPHY FONTS */
+  --font-heading: "Modak", cursive;
+  --font-display: "Fascinate Inline", cursive;
+  --font-body: "Fredoka", sans-serif;
+  --font-mono: "DM Mono", monospace;
+
+  /* FONT SIZES */
+  --text-xs: 11px;
+  --text-sm: 13px;
+  --text-base: 15px;
+  --text-md: 17px;
+  --text-lg: 20px;
+  --text-xl: 26px;
+  --text-2xl: 34px;
+  --text-3xl: 52px;
+
+  /* BORDER RADIUS */
+  --radius-sm: 4px;
+  --radius-md: 8px;
+  --radius-lg: 14px;
+  --radius-xl: 20px;
 }
 
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
-}
+@layer base {
+  body {
+    @apply font-body text-base bg-pink-50;
+  }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
+  h1 {
+    font-family: var(--font-heading);
+    font-size: var(--text-3xl);
+    font-weight: 400;
+    letter-spacing: -0.01em;
+    line-height: 1;
+    @apply text-pink-700;
+  }
+
+  h2 {
+    font-family: var(--font-display);
+    font-size: var(--text-xl);
+    font-weight: 400;
+    letter-spacing: 0.02em;
+    line-height: 1.15;
+    @apply text-pink-600;
+  }
+
+  h3 {
+    font-family: "DynaPuff", sans-serif;
+    font-size: var(--text-lg);
+    font-weight: 600;
+    letter-spacing: 0.01em;
+    line-height: 1.4;
+    @apply text-lavender-600;
+  }
+
+  h4 {
+    font-family: "Ribeye", serif;
+    font-size: var(--text-md);
+    font-weight: 400;
+    letter-spacing: 0.03em;
+    line-height: 1.3;
+    @apply text-lavender-700;
+  }
+
+  p {
+    font-family: var(--font-body);
+    font-size: var(--text-base);
+    font-weight: 400;
+    letter-spacing: 0.01em;
+    line-height: 1.65;
+    @apply text-gray-700;
+  }
+
+  label {
+    font-family: "DynaPuff", sans-serif;
+    font-size: var(--text-sm);
+    font-weight: 600;
+    letter-spacing: 0.01em;
+    @apply text-lavender-900;
   }
 }
 
-body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+@layer components {
+  .btn-primary {
+    @apply px-6 py-3 bg-pink-400 text-white font-bold rounded-lg hover:bg-pink-500 transition-all duration-150;
+    font-family: "DynaPuff", sans-serif;
+    cursor: pointer;
+  }
+
+  .btn-primary:hover {
+    transform: translateY(-2px) scale(1.02);
+  }
+
+  .btn-primary:active {
+    transform: translateY(0) scale(0.98);
+  }
+
+  .btn-secondary {
+    @apply px-6 py-3 bg-pink-100 text-pink-700 border-2 border-pink-200 rounded-lg hover:bg-pink-200 transition-all duration-150;
+    font-family: "DynaPuff", sans-serif;
+    font-weight: 600;
+    cursor: pointer;
+  }
+
+  .btn-ghost {
+    @apply px-6 py-3 bg-transparent text-pink-500 border-2 border-pink-300 rounded-lg hover:bg-pink-50 transition-all duration-150;
+    font-family: "DynaPuff", sans-serif;
+    font-weight: 600;
+    cursor: pointer;
+  }
+
+  .btn-danger {
+    @apply px-6 py-3 bg-peach-400 text-white font-bold rounded-lg hover:bg-peach-500 transition-all duration-150;
+    font-family: "DynaPuff", sans-serif;
+    cursor: pointer;
+  }
+
+  .btn-icon {
+    @apply w-10 h-10 rounded-full bg-pink-100 border-2 border-pink-200 flex items-center justify-center hover:bg-pink-200 transition-all duration-150;
+    cursor: pointer;
+  }
+
+  .card {
+    @apply bg-white rounded-2xl p-6 border-2 transition-all duration-200;
+    border-color: var(--border-soft);
+  }
+
+  .card:hover {
+    @apply transform -translate-y-0.5;
+  }
+
+  .kpi-card {
+    @apply bg-white rounded-3xl p-8 border-2 transition-all duration-200;
+    border-color: var(--border-soft);
+    background: radial-gradient(
+      circle at 90% 10%,
+      rgba(255, 179, 208, 0.2) 0%,
+      #fff 60%
+    );
+    border-left: 4px solid var(--color-pink-400);
+  }
+
+  .input-field {
+    font-family: "DynaPuff", sans-serif;
+    font-size: var(--text-base);
+    font-weight: 400;
+    @apply w-full px-4 py-3 bg-white border-2 rounded-lg outline-none transition-all duration-150;
+    border-color: var(--border-soft);
+  }
+
+  .input-field:hover {
+    border-color: var(--border-medium);
+  }
+
+  .input-field:focus {
+    border-color: var(--color-pink-400);
+  }
+
+  .input-field::placeholder {
+    @apply text-gray-400 italic;
+  }
+
+  .badge {
+    font-family: "DynaPuff", sans-serif;
+    font-size: var(--text-xs);
+    font-weight: 700;
+    @apply inline-flex items-center gap-1 px-3 py-1 rounded-full;
+    letter-spacing: 0.04em;
+  }
+
+  .badge-active {
+    @apply bg-mint-100 text-mint-700;
+  }
+
+  .badge-inactive {
+    @apply bg-peach-100 text-peach-700;
+  }
+
+  .progress-track {
+    @apply w-full h-2.5 bg-pink-100 rounded-full overflow-hidden;
+  }
+
+  .progress-fill {
+    @apply h-full bg-gradient-to-r from-pink-300 to-pink-500 rounded-full transition-all duration-600;
+  }
+
+  .progress-fill.near-complete {
+    @apply bg-gradient-to-r from-mint-300 to-mint-500;
+  }
+
+  .progress-fill.over-budget {
+    @apply bg-gradient-to-r from-peach-400 to-peach-600;
+  }
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border-width: 0;
+}
+
+@keyframes cardEntrance {
+  from {
+    opacity: 0;
+    transform: translateY(20px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes shimmer {
+  0% {
+    background-position: -400px 0;
+  }
+  100% {
+    background-position: 400px 0;
+  }
+}
+
+.skeleton {
+  background: linear-gradient(
+    90deg,
+    var(--color-pink-100) 25%,
+    var(--color-pink-50) 50%,
+    var(--color-pink-100) 75%
+  );
+  background-size: 800px 100%;
+  animation: shimmer 1.4s infinite;
+  @apply rounded-lg;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
 }
