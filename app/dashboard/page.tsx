@@ -5,6 +5,7 @@ export const metadata: Metadata = {
   title: "Dashboard - Budget Candy",
   description: "Your personal budget dashboard",
 };
+export const dynamic = "force-dynamic";
 
 export default function DashboardPage() {
   return (

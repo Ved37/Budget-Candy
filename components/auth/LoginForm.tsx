@@ -12,6 +12,9 @@ export function LoginForm() {
   const initialMessage = searchParams.get("message")
     ? decodeURIComponent(searchParams.get("message")!)
     : "";
+  const redirectTo = searchParams.get("redirectTo")
+    ? decodeURIComponent(searchParams.get("redirectTo")!)
+    : "/dashboard";
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -45,8 +48,8 @@ export function LoginForm() {
       }
 
       if (data?.user) {
-        // Redirect to dashboard
-        router.push("/dashboard");
+        router.push(redirectTo);
+        router.refresh();
       }
     } catch (err: unknown) {
       const errorMessage =
