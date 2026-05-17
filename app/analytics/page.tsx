@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect, useMemo, useState } from "react";
 import {
   Amount,
   Badge,
@@ -8,47 +9,183 @@ import {
   H2,
   H3,
 } from "@/components/common/Typography";
+import { useAuthStore } from "@/lib/authStore";
+import { expenseQueries, incomeQueries } from "@/lib/db.queries";
+import { supabase } from "@/lib/supabase";
 
-const spendingHighlights = [
-  {
-    category: "Essentials",
-    amount: 820,
-    trend: "-4%",
-    note: "Groceries stabilized",
-  },
-  {
-    category: "Housing",
-    amount: 1350,
-    trend: "0%",
-    note: "Rent steady",
-  },
-  {
-    category: "Lifestyle",
-    amount: 410,
-    trend: "+6%",
-    note: "More dining out",
-  },
-];
+type Highlight = {
+  category: string;
+  amount: number;
+  trend: string;
+  note: string;
+};
 
-const reportCards = [
-  {
-    title: "Savings Rate",
-    value: 0.22,
-    description: "22% of income saved",
-  },
-  {
-    title: "Monthly Burn",
-    value: 2640,
-    description: "Average monthly expenses",
-  },
-  {
-    title: "Budget Utilization",
-    value: 0.78,
-    description: "78% of budget used",
-  },
-];
+type ReportCard = {
+  title: string;
+  value: number;
+  description: string;
+};
+
+const getMonthYearLabel = (year: number, month: number) => {
+  const date = new Date(year, month - 1, 1);
+  return date.toLocaleDateString("en-US", {
+    month: "short",
+    year: "numeric",
+  });
+};
+
+const getPreviousMonth = (year: number, month: number) => {
+  if (month === 1) return { year: year - 1, month: 12 };
+  return { year, month: month - 1 };
+};
+
+const buildTotalsByCategory = (
+  entries: Array<{
+    amount?: number | null;
+    expense_items?: Array<{
+      expense_categories?: Array<{ category_name?: string | null }>;
+    }> | null;
+  }>,
+) => {
+  return entries.reduce<Record<string, number>>((acc, entry) => {
+    const categoryName =
+      entry.expense_items?.[0]?.expense_categories?.[0]?.category_name ??
+      "Uncategorized";
+    acc[categoryName] = (acc[categoryName] ?? 0) + (entry.amount ?? 0);
+    return acc;
+  }, {});
+};
 
 export default function AnalyticsPage() {
+  const user = useAuthStore((state) => state.user);
+  const [reportCards, setReportCards] = useState<ReportCard[]>([]);
+  const [spendingHighlights, setSpendingHighlights] = useState<Highlight[]>([]);
+  const [monthLabel, setMonthLabel] = useState("--");
+  const [isLoading, setIsLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let isMounted = true;
+
+    const loadAnalytics = async () => {
+      if (!user) {
+        if (isMounted) {
+          setReportCards([]);
+          setSpendingHighlights([]);
+          setIsLoading(false);
+        }
+        return;
+      }
+
+      setIsLoading(true);
+      setError(null);
+
+      try {
+        const now = new Date();
+        const currentYear = now.getFullYear();
+        const currentMonth = now.getMonth() + 1;
+        const previous = getPreviousMonth(currentYear, currentMonth);
+
+        setMonthLabel(getMonthYearLabel(currentYear, currentMonth));
+
+        const [incomeTotal, expenseTotal] = await Promise.all([
+          incomeQueries.getMonthlyIncomeTotal(
+            user.id,
+            currentYear,
+            currentMonth,
+          ),
+          expenseQueries.getMonthlyExpenseTotal(
+            user.id,
+            currentYear,
+            currentMonth,
+          ),
+        ]);
+
+        const savingsRate = incomeTotal
+          ? (incomeTotal - expenseTotal) / incomeTotal
+          : 0;
+        const budgetUtilization = incomeTotal ? expenseTotal / incomeTotal : 0;
+
+        const { data: currentEntries } = await supabase
+          .from("expense_entries")
+          .select("amount, expense_items(expense_categories(category_name))")
+          .eq("user_id", user.id)
+          .eq("year", currentYear)
+          .eq("month", currentMonth);
+
+        const { data: previousEntries } = await supabase
+          .from("expense_entries")
+          .select("amount, expense_items(expense_categories(category_name))")
+          .eq("user_id", user.id)
+          .eq("year", previous.year)
+          .eq("month", previous.month);
+
+        const currentTotals = buildTotalsByCategory(currentEntries || []);
+        const previousTotals = buildTotalsByCategory(previousEntries || []);
+
+        const highlights = Object.entries(currentTotals)
+          .sort((a, b) => b[1] - a[1])
+          .slice(0, 3)
+          .map(([category, amount]) => {
+            const previousAmount = previousTotals[category] ?? 0;
+            const delta = amount - previousAmount;
+            const trend =
+              previousAmount === 0
+                ? "New"
+                : `${delta >= 0 ? "+" : ""}${(
+                    (delta / previousAmount) *
+                    100
+                  ).toFixed(0)}%`;
+            const note =
+              previousAmount === 0
+                ? "New this month"
+                : delta >= 0
+                  ? "Up vs last month"
+                  : "Down vs last month";
+            return { category, amount, trend, note };
+          });
+
+        if (!isMounted) return;
+
+        setReportCards([
+          {
+            title: "Savings Rate",
+            value: savingsRate,
+            description: `${(savingsRate * 100).toFixed(0)}% of income saved`,
+          },
+          {
+            title: "Monthly Burn",
+            value: expenseTotal,
+            description: "Total expenses this month",
+          },
+          {
+            title: "Budget Utilization",
+            value: budgetUtilization,
+            description: `${(budgetUtilization * 100).toFixed(0)}% of income used`,
+          },
+        ]);
+        setSpendingHighlights(highlights);
+      } catch (err: unknown) {
+        const message =
+          err instanceof Error
+            ? err.message
+            : "Unable to load analytics from Supabase.";
+        if (isMounted) setError(message);
+      } finally {
+        if (isMounted) setIsLoading(false);
+      }
+    };
+
+    loadAnalytics();
+
+    return () => {
+      isMounted = false;
+    };
+  }, [user]);
+
+  const reportCardsList = useMemo(() => reportCards, [reportCards]);
+  const highlightList = useMemo(() => spendingHighlights, [spendingHighlights]);
+
   return (
     <div className="min-h-screen bg-linear-to-br from-pink-50 via-lavender-50 to-mint-50 p-4 sm:p-6 lg:p-8">
       <div className="max-w-6xl mx-auto">
@@ -59,8 +196,22 @@ export default function AnalyticsPage() {
           </Body>
         </div>
 
+        {!user && (
+          <div className="mb-6 rounded-2xl border-2 border-peach-200 bg-peach-50 p-4">
+            <Body className="text-peach-700">
+              Sign in to see analytics from Supabase.
+            </Body>
+          </div>
+        )}
+
+        {error && (
+          <div className="mb-6 rounded-2xl border-2 border-peach-200 bg-peach-50 p-4">
+            <Body className="text-peach-700">{error}</Body>
+          </div>
+        )}
+
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 mb-8">
-          {reportCards.map((card) => (
+          {reportCardsList.map((card) => (
             <div key={card.title} className="kpi-card border-l-0">
               <H3 className="mb-2">{card.title}</H3>
               {card.title === "Savings Rate" ? (
@@ -79,7 +230,7 @@ export default function AnalyticsPage() {
           <section className="card lg:col-span-2">
             <div className="flex items-center justify-between mb-4">
               <H2>Spending Analysis</H2>
-              <Badge variant="new">May 2026</Badge>
+              <Badge variant="new">{monthLabel}</Badge>
             </div>
             <div className="h-60 rounded-2xl bg-linear-to-br from-peach-100 via-pink-100 to-lavender-100 flex items-center justify-center">
               <Body className="text-slate-600">
@@ -90,27 +241,43 @@ export default function AnalyticsPage() {
 
           <section className="card">
             <H2 className="mb-4">Category Highlights</H2>
-            <div className="space-y-3">
-              {spendingHighlights.map((item) => (
-                <div
-                  key={item.category}
-                  className="rounded-2xl border border-pink-100 bg-pink-50/60 p-3"
-                >
-                  <div className="flex items-center justify-between text-sm text-slate-600">
-                    <span>{item.category}</span>
-                    <span>{item.trend}</span>
-                  </div>
-                  <div className="mt-2 flex items-center justify-between">
-                    <Amount value={item.amount} variant="expense" />
-                    <Badge
-                      variant={item.trend.startsWith("-") ? "active" : "medium"}
+            {isLoading ? (
+              <Body className="text-slate-500">Loading highlights...</Body>
+            ) : (
+              <div className="space-y-3">
+                {highlightList.length === 0 ? (
+                  <Body className="text-slate-500">
+                    No category highlights yet.
+                  </Body>
+                ) : (
+                  highlightList.map((item) => (
+                    <div
+                      key={item.category}
+                      className="rounded-2xl border border-pink-100 bg-pink-50/60 p-3"
                     >
-                      {item.note}
-                    </Badge>
-                  </div>
-                </div>
-              ))}
-            </div>
+                      <div className="flex items-center justify-between text-sm text-slate-600">
+                        <span>{item.category}</span>
+                        <span>{item.trend}</span>
+                      </div>
+                      <div className="mt-2 flex items-center justify-between">
+                        <Amount value={item.amount} variant="expense" />
+                        <Badge
+                          variant={
+                            item.trend.startsWith("-")
+                              ? "active"
+                              : item.trend === "New"
+                                ? "new"
+                                : "medium"
+                          }
+                        >
+                          {item.note}
+                        </Badge>
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
+            )}
           </section>
         </div>
 

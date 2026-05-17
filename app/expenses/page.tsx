@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
 import {
   Amount,
   Badge,
@@ -9,81 +9,153 @@ import {
   H2,
   H3,
 } from "@/components/common/Typography";
+import { useAuthStore } from "@/lib/authStore";
+import { expenseQueries } from "@/lib/db.queries";
 
-const expenseCategories = [
-  "Essentials",
-  "Housing",
-  "Transportation",
-  "Lifestyle",
-  "Savings",
-] as const;
-
-type ExpenseCategory = (typeof expenseCategories)[number];
+type ExpenseCategoryOption = {
+  id: string;
+  name: string;
+};
 
 type ExpenseRecord = {
   id: string;
   name: string;
-  category: ExpenseCategory;
+  categoryId: string;
+  categoryName: string;
   date: string;
   amount: number;
   isRecurring: boolean;
 };
 
-type ExpenseDraft = Omit<ExpenseRecord, "id">;
+type ExpenseDraft = {
+  name: string;
+  categoryId: string;
+  date: string;
+  amount: number;
+  isRecurring: boolean;
+};
 
-const initialExpenses: ExpenseRecord[] = [
-  {
-    id: "exp-1",
-    name: "Grocery Market",
-    category: "Essentials",
-    date: "2026-05-06",
-    amount: 168.2,
-    isRecurring: true,
-  },
-  {
-    id: "exp-2",
-    name: "Metro Pass",
-    category: "Transportation",
-    date: "2026-05-05",
-    amount: 120,
-    isRecurring: true,
-  },
-  {
-    id: "exp-3",
-    name: "Streaming Bundle",
-    category: "Lifestyle",
-    date: "2026-05-03",
-    amount: 24.99,
-    isRecurring: true,
-  },
-  {
-    id: "exp-4",
-    name: "Dinner Out",
-    category: "Lifestyle",
-    date: "2026-05-02",
-    amount: 64.5,
-    isRecurring: false,
-  },
-];
+const todayIso = new Date().toISOString().slice(0, 10);
 
 const emptyDraft: ExpenseDraft = {
   name: "",
-  category: "Essentials",
-  date: new Date().toISOString().slice(0, 10),
+  categoryId: "",
+  date: todayIso,
   amount: 0,
   isRecurring: false,
 };
 
 const formatAmount = (value: number) => (Number.isNaN(value) ? 0 : value);
 
+const getYearMonth = (dateString: string) => {
+  const date = new Date(dateString);
+  return {
+    year: date.getFullYear(),
+    month: date.getMonth() + 1,
+  };
+};
+
 export default function ExpensesPage() {
-  const [expenses, setExpenses] = useState<ExpenseRecord[]>(initialExpenses);
+  const user = useAuthStore((state) => state.user);
+  const [categories, setCategories] = useState<ExpenseCategoryOption[]>([]);
+  const [expenses, setExpenses] = useState<ExpenseRecord[]>([]);
   const [draft, setDraft] = useState<ExpenseDraft>(emptyDraft);
   const [filters, setFilters] = useState({
-    category: "All",
+    categoryId: "All",
     startDate: "",
     endDate: "",
   });
+  const [isLoading, setIsLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let isMounted = true;
+
+    const loadExpenses = async () => {
+      if (!user) {
+        if (isMounted) {
+          setCategories([]);
+          setExpenses([]);
+          setIsLoading(false);
+        }
+        return;
+      }
+
+      setIsLoading(true);
+      setError(null);
+
+      try {
+        const categoryData = await expenseQueries.getCategories(user.id, true);
+        const mappedCategories = categoryData.map((category) => ({
+          id: category.id,
+          name: category.category_name,
+        }));
+
+        if (!isMounted) return;
+        setCategories(mappedCategories);
+
+        const itemsByCategory = await Promise.all(
+          mappedCategories.map(async (category) => ({
+            category,
+            items: await expenseQueries.getExpenseItems(category.id),
+          })),
+        );
+
+        const now = new Date();
+        const currentYear = now.getFullYear();
+        const currentMonth = now.getMonth() + 1;
+
+        const expenseRecords: ExpenseRecord[] = [];
+
+        for (const { category, items } of itemsByCategory) {
+          for (const item of items) {
+            const entry = await expenseQueries.getExpenseEntry(
+              item.id,
+              currentYear,
+              currentMonth,
+            );
+
+            expenseRecords.push({
+              id: item.id,
+              name: item.item_name,
+              categoryId: category.id,
+              categoryName: category.name,
+              date: entry
+                ? `${entry.year}-${String(entry.month).padStart(2, "0")}-01`
+                : todayIso,
+              amount: entry?.amount ?? 0,
+              isRecurring: item.is_recurring,
+            });
+          }
+        }
+
+        if (!isMounted) return;
+        setExpenses(expenseRecords);
+
+        if (mappedCategories.length > 0) {
+          setDraft((prev) =>
+            prev.categoryId
+              ? prev
+              : { ...prev, categoryId: mappedCategories[0].id },
+          );
+        }
+      } catch (err: unknown) {
+        const message =
+          err instanceof Error
+            ? err.message
+            : "Unable to load expenses from Supabase.";
+        if (isMounted) setError(message);
+      } finally {
+        if (isMounted) setIsLoading(false);
+      }
+    };
+
+    loadExpenses();
+
+    return () => {
+      isMounted = false;
+    };
+  }, [user]);
 
   const totals = useMemo(() => {
     return expenses.reduce(
@@ -98,7 +170,10 @@ export default function ExpensesPage() {
 
   const filteredExpenses = useMemo(() => {
     return expenses.filter((expense) => {
-      if (filters.category !== "All" && expense.category !== filters.category) {
+      if (
+        filters.categoryId !== "All" &&
+        expense.categoryId !== filters.categoryId
+      ) {
         return false;
       }
       if (filters.startDate && expense.date < filters.startDate) return false;
@@ -114,18 +189,60 @@ export default function ExpensesPage() {
     setDraft((prev) => ({ ...prev, [key]: value }));
   };
 
-  const handleAddExpense = (event: FormEvent<HTMLFormElement>) => {
+  const handleAddExpense = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (!draft.name.trim()) return;
+    if (!draft.name.trim() || !user || !draft.categoryId) return;
 
-    const newExpense: ExpenseRecord = {
-      id: `exp-${crypto.randomUUID()}`,
-      ...draft,
-      amount: formatAmount(Number(draft.amount)),
-    };
+    setError(null);
 
-    setExpenses((prev) => [newExpense, ...prev]);
-    setDraft({ ...emptyDraft, date: draft.date });
+    try {
+      const createdItem = await expenseQueries.createExpenseItem(
+        user.id,
+        draft.categoryId,
+        {
+          category_id: draft.categoryId,
+          item_name: draft.name,
+          is_recurring: draft.isRecurring,
+          sort_order: 0,
+        },
+      );
+
+      const { year, month } = getYearMonth(draft.date);
+      const entry = await expenseQueries.setExpenseEntry(
+        user.id,
+        createdItem.id,
+        year,
+        month,
+        formatAmount(Number(draft.amount)),
+      );
+
+      const categoryName =
+        categories.find((category) => category.id === draft.categoryId)?.name ??
+        "Uncategorized";
+
+      const newExpense: ExpenseRecord = {
+        id: createdItem.id,
+        name: createdItem.item_name,
+        categoryId: draft.categoryId,
+        categoryName,
+        date: `${entry.year}-${String(entry.month).padStart(2, "0")}-01`,
+        amount: entry.amount,
+        isRecurring: createdItem.is_recurring,
+      };
+
+      setExpenses((prev) => [newExpense, ...prev]);
+      setDraft({
+        ...emptyDraft,
+        categoryId: draft.categoryId,
+        date: draft.date,
+      });
+    } catch (err: unknown) {
+      const message =
+        err instanceof Error
+          ? err.message
+          : "Unable to save the expense to Supabase.";
+      setError(message);
+    }
   };
 
   const handleFilterChange = (key: keyof typeof filters, value: string) => {
@@ -143,6 +260,20 @@ export default function ExpensesPage() {
           </Body>
         </div>
 
+        {!user && (
+          <div className="mb-6 rounded-2xl border-2 border-peach-200 bg-peach-50 p-4">
+            <Body className="text-peach-700">
+              Sign in to sync expenses from Supabase.
+            </Body>
+          </div>
+        )}
+
+        {error && (
+          <div className="mb-6 rounded-2xl border-2 border-peach-200 bg-peach-50 p-4">
+            <Body className="text-peach-700">{error}</Body>
+          </div>
+        )}
+
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 mb-8">
           <div className="kpi-card border-l-0">
             <H3 className="mb-2">Total Monthly Spend</H3>
@@ -159,7 +290,7 @@ export default function ExpensesPage() {
           <div className="kpi-card border-l-0">
             <H3 className="mb-2">Active Categories</H3>
             <Body className="text-slate-700 text-xl font-semibold">
-              {new Set(expenses.map((expense) => expense.category)).size}
+              {new Set(expenses.map((expense) => expense.categoryId)).size}
             </Body>
             <Body className="text-slate-500 mt-2">Categories in use</Body>
           </div>
@@ -187,17 +318,14 @@ export default function ExpensesPage() {
                 <select
                   id="expense-category"
                   className="input-field mt-2"
-                  value={draft.category}
+                  value={draft.categoryId}
                   onChange={(event) =>
-                    handleDraftChange(
-                      "category",
-                      event.target.value as ExpenseCategory,
-                    )
+                    handleDraftChange("categoryId", event.target.value)
                   }
                 >
-                  {expenseCategories.map((category) => (
-                    <option key={category} value={category}>
-                      {category}
+                  {categories.map((category) => (
+                    <option key={category.id} value={category.id}>
+                      {category.name}
                     </option>
                   ))}
                 </select>
@@ -255,15 +383,15 @@ export default function ExpensesPage() {
                 <select
                   id="filter-category"
                   className="input-field mt-2"
-                  value={filters.category}
+                  value={filters.categoryId}
                   onChange={(event) =>
-                    handleFilterChange("category", event.target.value)
+                    handleFilterChange("categoryId", event.target.value)
                   }
                 >
                   <option value="All">All</option>
-                  {expenseCategories.map((category) => (
-                    <option key={category} value={category}>
-                      {category}
+                  {categories.map((category) => (
+                    <option key={category.id} value={category.id}>
+                      {category.name}
                     </option>
                   ))}
                 </select>
@@ -294,38 +422,46 @@ export default function ExpensesPage() {
               </div>
             </div>
 
-            <div className="overflow-x-auto max-h-96 overflow-y-auto">
-              <table className="min-w-full text-sm text-slate-700">
-                <thead>
-                  <tr className="text-left text-slate-500">
-                    <th className="pb-3">Expense</th>
-                    <th className="pb-3">Category</th>
-                    <th className="pb-3">Date</th>
-                    <th className="pb-3">Type</th>
-                    <th className="pb-3 text-right">Amount</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-pink-100">
-                  {filteredExpenses.map((expense) => (
-                    <tr key={expense.id} className="h-12">
-                      <td className="font-semibold text-slate-800">
-                        {expense.name}
-                      </td>
-                      <td className="text-slate-500">{expense.category}</td>
-                      <td className="text-slate-500">{expense.date}</td>
-                      <td>
-                        <Badge variant={expense.isRecurring ? "medium" : "low"}>
-                          {expense.isRecurring ? "Recurring" : "One-time"}
-                        </Badge>
-                      </td>
-                      <td className="text-right">
-                        <Amount value={expense.amount} variant="expense" />
-                      </td>
+            {isLoading ? (
+              <Body className="text-slate-500">Loading expenses...</Body>
+            ) : (
+              <div className="overflow-x-auto max-h-96 overflow-y-auto">
+                <table className="min-w-full text-sm text-slate-700">
+                  <thead>
+                    <tr className="text-left text-slate-500">
+                      <th className="pb-3">Expense</th>
+                      <th className="pb-3">Category</th>
+                      <th className="pb-3">Date</th>
+                      <th className="pb-3">Type</th>
+                      <th className="pb-3 text-right">Amount</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                  </thead>
+                  <tbody className="divide-y divide-pink-100">
+                    {filteredExpenses.map((expense) => (
+                      <tr key={expense.id} className="h-12">
+                        <td className="font-semibold text-slate-800">
+                          {expense.name}
+                        </td>
+                        <td className="text-slate-500">
+                          {expense.categoryName}
+                        </td>
+                        <td className="text-slate-500">{expense.date}</td>
+                        <td>
+                          <Badge
+                            variant={expense.isRecurring ? "medium" : "low"}
+                          >
+                            {expense.isRecurring ? "Recurring" : "One-time"}
+                          </Badge>
+                        </td>
+                        <td className="text-right">
+                          <Amount value={expense.amount} variant="expense" />
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </section>
         </div>
 

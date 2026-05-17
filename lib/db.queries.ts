@@ -267,6 +267,15 @@ export const incomeQueries = {
     return data;
   },
 
+  async deleteIncomeSource(sourceId: string): Promise<void> {
+    const { error } = await supabase
+      .from("income_sources")
+      .delete()
+      .eq("id", sourceId);
+
+    if (error) throw error;
+  },
+
   async getIncomeEntry(
     sourceId: string,
     year: number,
@@ -389,12 +398,13 @@ export const expenseQueries = {
   },
 
   async createExpenseItem(
+    userId: string,
     categoryId: string,
     item: ExpenseItemInput,
   ): Promise<ExpenseItem> {
     const { data, error } = await supabase
       .from("expense_items")
-      .insert([{ ...item, category_id: categoryId }])
+      .insert([{ ...item, category_id: categoryId, user_id: userId }])
       .select()
       .single();
 
@@ -403,6 +413,7 @@ export const expenseQueries = {
   },
 
   async setExpenseEntry(
+    userId: string,
     itemId: string,
     year: number,
     month: number,
@@ -424,7 +435,9 @@ export const expenseQueries = {
     } else {
       const { data, error } = await supabase
         .from("expense_entries")
-        .insert([{ item_id: itemId, year, month, amount, notes }])
+        .insert([
+          { item_id: itemId, user_id: userId, year, month, amount, notes },
+        ])
         .select()
         .single();
 
@@ -591,6 +604,15 @@ export const savingsQueries = {
     return data;
   },
 
+  async deleteBucket(bucketId: string): Promise<void> {
+    const { error } = await supabase
+      .from("savings_buckets")
+      .delete()
+      .eq("id", bucketId);
+
+    if (error) throw error;
+  },
+
   async getTotalSavings(userId: string): Promise<number> {
     const { data, error } = await supabase
       .from("savings_buckets")
@@ -682,6 +704,15 @@ export const gicQueries = {
 
     if (error) throw error;
     return data;
+  },
+
+  async deleteGICAccount(accountId: string): Promise<void> {
+    const { error } = await supabase
+      .from("gic_accounts")
+      .delete()
+      .eq("id", accountId);
+
+    if (error) throw error;
   },
 };
 

@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
 import {
   Amount,
   Badge,
@@ -9,15 +9,20 @@ import {
   H2,
   H3,
 } from "@/components/common/Typography";
+import { useAuthStore } from "@/lib/authStore";
+import { debtQueries } from "@/lib/db.queries";
+import type { DebtPriority, DebtType } from "@/lib/database.types";
 
-const debtTypes = [
+const debtTypes: DebtType[] = [
   "Credit Card",
   "Student Loan",
-  "Auto Loan",
+  "Personal Loan",
   "Mortgage",
-] as const;
+  "Line of Credit",
+  "Other",
+];
 
-type DebtType = (typeof debtTypes)[number];
+const priorityOptions: DebtPriority[] = ["High", "Medium", "Low"];
 
 type DebtRecord = {
   id: string;
@@ -27,43 +32,11 @@ type DebtRecord = {
   balance: number;
   interestRate: number;
   minimumPayment: number;
-  isActive: boolean;
+  extraPayment: number;
+  priority: DebtPriority;
 };
 
 type DebtDraft = Omit<DebtRecord, "id">;
-
-const initialDebts: DebtRecord[] = [
-  {
-    id: "debt-1",
-    name: "Rewards Card",
-    lender: "Peach Rewards",
-    type: "Credit Card",
-    balance: 1260.32,
-    interestRate: 19.99,
-    minimumPayment: 65,
-    isActive: true,
-  },
-  {
-    id: "debt-2",
-    name: "Student Loan",
-    lender: "Maple Loans",
-    type: "Student Loan",
-    balance: 14500,
-    interestRate: 5.6,
-    minimumPayment: 220,
-    isActive: true,
-  },
-  {
-    id: "debt-3",
-    name: "Auto Loan",
-    lender: "Mint Motors",
-    type: "Auto Loan",
-    balance: 8200,
-    interestRate: 6.4,
-    minimumPayment: 280,
-    isActive: true,
-  },
-];
 
 const emptyDraft: DebtDraft = {
   name: "",
@@ -72,20 +45,86 @@ const emptyDraft: DebtDraft = {
   balance: 0,
   interestRate: 0,
   minimumPayment: 0,
-  isActive: true,
+  extraPayment: 0,
+  priority: "Medium",
 };
 
 const formatNumber = (value: number) => (Number.isNaN(value) ? 0 : value);
 
+const mapDebt = (debt: {
+  id: string;
+  debt_name: string;
+  lender?: string | null;
+  debt_type: DebtType;
+  outstanding_balance: number;
+  annual_interest_rate: number;
+  minimum_payment: number;
+  extra_payment: number;
+  priority: DebtPriority;
+}): DebtRecord => ({
+  id: debt.id,
+  name: debt.debt_name,
+  lender: debt.lender ?? "",
+  type: debt.debt_type,
+  balance: debt.outstanding_balance,
+  interestRate: debt.annual_interest_rate,
+  minimumPayment: debt.minimum_payment,
+  extraPayment: debt.extra_payment,
+  priority: debt.priority,
+});
+
 export default function DebtPage() {
-  const [debts, setDebts] = useState<DebtRecord[]>(initialDebts);
+  const user = useAuthStore((state) => state.user);
+  const [debts, setDebts] = useState<DebtRecord[]>([]);
   const [draft, setDraft] = useState<DebtDraft>(emptyDraft);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editDraft, setEditDraft] = useState<DebtDraft>(emptyDraft);
+  const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
+  const [isLoading, setIsLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let isMounted = true;
+
+    const loadDebts = async () => {
+      if (!user) {
+        if (isMounted) {
+          setDebts([]);
+          setIsLoading(false);
+        }
+        return;
+      }
+
+      setIsLoading(true);
+      setError(null);
+
+      try {
+        const data = await debtQueries.getDebts(user.id);
+        if (!isMounted) return;
+        setDebts(data.map(mapDebt));
+      } catch (err: unknown) {
+        const message =
+          err instanceof Error
+            ? err.message
+            : "Unable to load debts from Supabase.";
+        if (isMounted) setError(message);
+      } finally {
+        if (isMounted) setIsLoading(false);
+      }
+    };
+
+    loadDebts();
+
+    return () => {
+      isMounted = false;
+    };
+  }, [user]);
 
   const totals = useMemo(() => {
     return debts.reduce(
       (summary, debt) => {
         summary.total += debt.balance;
-        summary.monthly += debt.minimumPayment;
+        summary.monthly += debt.minimumPayment + debt.extraPayment;
         if (!summary.byType[debt.type]) summary.byType[debt.type] = 0;
         summary.byType[debt.type] += debt.balance;
         return summary;
@@ -98,27 +137,122 @@ export default function DebtPage() {
     );
   }, [debts]);
 
-  const handleDraftChange = (
-    key: keyof DebtDraft,
-    value: string | number | boolean,
-  ) => {
+  const highInterest = useMemo(() => {
+    return debts.reduce<DebtRecord | null>((highest, debt) => {
+      if (!highest || debt.interestRate > highest.interestRate) return debt;
+      return highest;
+    }, null);
+  }, [debts]);
+
+  const handleDraftChange = (key: keyof DebtDraft, value: string | number) => {
     setDraft((prev) => ({ ...prev, [key]: value }));
   };
 
-  const handleAddDebt = (event: FormEvent<HTMLFormElement>) => {
+  const handleAddDebt = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (!draft.name.trim()) return;
+    if (!draft.name.trim() || !user) return;
 
-    const newDebt: DebtRecord = {
-      id: `debt-${crypto.randomUUID()}`,
-      ...draft,
-      balance: formatNumber(Number(draft.balance)),
-      interestRate: formatNumber(Number(draft.interestRate)),
-      minimumPayment: formatNumber(Number(draft.minimumPayment)),
-    };
+    setError(null);
 
-    setDebts((prev) => [newDebt, ...prev]);
-    setDraft(emptyDraft);
+    try {
+      const created = await debtQueries.createDebt(user.id, {
+        debt_name: draft.name,
+        lender: draft.lender,
+        outstanding_balance: formatNumber(Number(draft.balance)),
+        annual_interest_rate: formatNumber(Number(draft.interestRate)),
+        minimum_payment: formatNumber(Number(draft.minimumPayment)),
+        extra_payment: formatNumber(Number(draft.extraPayment)),
+        priority: draft.priority,
+        debt_type: draft.type,
+        notes: "",
+        sort_order: 0,
+      });
+
+      setDebts((prev) => [mapDebt(created), ...prev]);
+      setDraft(emptyDraft);
+    } catch (err: unknown) {
+      const message =
+        err instanceof Error
+          ? err.message
+          : "Unable to save the debt to Supabase.";
+      setError(message);
+    }
+  };
+
+  const startEdit = (debt: DebtRecord) => {
+    setEditingId(debt.id);
+    setEditDraft({
+      name: debt.name,
+      lender: debt.lender,
+      type: debt.type,
+      balance: debt.balance,
+      interestRate: debt.interestRate,
+      minimumPayment: debt.minimumPayment,
+      extraPayment: debt.extraPayment,
+      priority: debt.priority,
+    });
+  };
+
+  const handleEditChange = (key: keyof DebtDraft, value: string | number) => {
+    setEditDraft((prev) => ({ ...prev, [key]: value }));
+  };
+
+  const handleSaveEdit = async () => {
+    if (!editingId) return;
+    setError(null);
+
+    try {
+      const updated = await debtQueries.updateDebt(editingId, {
+        debt_name: editDraft.name,
+        lender: editDraft.lender,
+        outstanding_balance: formatNumber(Number(editDraft.balance)),
+        annual_interest_rate: formatNumber(Number(editDraft.interestRate)),
+        minimum_payment: formatNumber(Number(editDraft.minimumPayment)),
+        extra_payment: formatNumber(Number(editDraft.extraPayment)),
+        priority: editDraft.priority,
+        debt_type: editDraft.type,
+      });
+
+      setDebts((prev) =>
+        prev.map((debt) => (debt.id === editingId ? mapDebt(updated) : debt)),
+      );
+      setEditingId(null);
+    } catch (err: unknown) {
+      const message =
+        err instanceof Error
+          ? err.message
+          : "Unable to update the debt in Supabase.";
+      setError(message);
+    }
+  };
+
+  const handleCancelEdit = () => {
+    setEditingId(null);
+    setEditDraft(emptyDraft);
+  };
+
+  const confirmDelete = (debtId: string) => {
+    setPendingDeleteId(debtId);
+  };
+
+  const handleDelete = async (debtId: string) => {
+    setError(null);
+
+    try {
+      await debtQueries.deleteDebt(debtId);
+      setDebts((prev) => prev.filter((debt) => debt.id !== debtId));
+      setPendingDeleteId(null);
+    } catch (err: unknown) {
+      const message =
+        err instanceof Error
+          ? err.message
+          : "Unable to delete the debt in Supabase.";
+      setError(message);
+    }
+  };
+
+  const handleCancelDelete = () => {
+    setPendingDeleteId(null);
   };
 
   return (
@@ -130,6 +264,20 @@ export default function DebtPage() {
             Track balances, payoff progress, and your repayment strategy.
           </Body>
         </div>
+
+        {!user && (
+          <div className="mb-6 rounded-2xl border-2 border-peach-200 bg-peach-50 p-4">
+            <Body className="text-peach-700">
+              Sign in to sync debt plans from Supabase.
+            </Body>
+          </div>
+        )}
+
+        {error && (
+          <div className="mb-6 rounded-2xl border-2 border-peach-200 bg-peach-50 p-4">
+            <Body className="text-peach-700">{error}</Body>
+          </div>
+        )}
 
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 mb-8">
           <div className="kpi-card border-l-0">
@@ -145,7 +293,7 @@ export default function DebtPage() {
           <div className="kpi-card border-l-0">
             <H3 className="mb-2">High Interest Focus</H3>
             <Body className="text-slate-700 text-xl font-semibold">
-              {debts.find((debt) => debt.interestRate >= 10)?.name ?? "None"}
+              {highInterest?.name ?? "None"}
             </Body>
             <Body className="text-slate-500 mt-2">Highest APR debt</Body>
           </div>
@@ -178,7 +326,6 @@ export default function DebtPage() {
                   onChange={(event) =>
                     handleDraftChange("lender", event.target.value)
                   }
-                  required
                 />
               </div>
               <div>
@@ -243,16 +390,42 @@ export default function DebtPage() {
                   }
                 />
               </div>
-              <label className="flex items-center gap-3">
+              <div>
+                <label htmlFor="debt-extra">Extra Payment</label>
                 <input
-                  type="checkbox"
-                  checked={draft.isActive}
+                  id="debt-extra"
+                  className="input-field mt-2"
+                  type="number"
+                  step="0.01"
+                  value={draft.extraPayment}
                   onChange={(event) =>
-                    handleDraftChange("isActive", event.target.checked)
+                    handleDraftChange(
+                      "extraPayment",
+                      Number(event.target.value),
+                    )
                   }
                 />
-                Active debt
-              </label>
+              </div>
+              <div>
+                <label htmlFor="debt-priority">Priority</label>
+                <select
+                  id="debt-priority"
+                  className="input-field mt-2"
+                  value={draft.priority}
+                  onChange={(event) =>
+                    handleDraftChange(
+                      "priority",
+                      event.target.value as DebtPriority,
+                    )
+                  }
+                >
+                  {priorityOptions.map((priority) => (
+                    <option key={priority} value={priority}>
+                      {priority}
+                    </option>
+                  ))}
+                </select>
+              </div>
               <button className="btn-primary w-full" type="submit">
                 Save Debt
               </button>
@@ -265,45 +438,263 @@ export default function DebtPage() {
               <Badge variant="new">{debts.length} Debts</Badge>
             </div>
 
-            <div className="space-y-4">
-              {debts.map((debt) => (
-                <div
-                  key={debt.id}
-                  className="rounded-2xl border-2 border-peach-100 bg-peach-50/40 p-4"
-                >
-                  <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
-                    <div>
-                      <H3 className="mb-1">{debt.name}</H3>
-                      <Body className="text-slate-500">
-                        {debt.lender} • {debt.type}
-                      </Body>
-                    </div>
-                    <div className="text-right">
-                      <Amount value={debt.balance} variant="debt" />
-                      <div className="mt-2">
-                        <Badge variant={debt.isActive ? "active" : "inactive"}>
-                          {debt.isActive ? "Active" : "Paused"}
-                        </Badge>
+            {isLoading ? (
+              <Body className="text-slate-500">Loading debts...</Body>
+            ) : (
+              <div className="space-y-4">
+                {debts.map((debt) => {
+                  const isEditing = editingId === debt.id;
+                  const isConfirmingDelete = pendingDeleteId === debt.id;
+
+                  return (
+                    <div
+                      key={debt.id}
+                      className="rounded-2xl border-2 border-peach-100 bg-peach-50/40 p-4"
+                    >
+                      <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
+                        <div>
+                          <H3 className="mb-1">{debt.name}</H3>
+                          <Body className="text-slate-500">
+                            {debt.lender || "No lender"} • {debt.type}
+                          </Body>
+                        </div>
+                        <div className="text-right">
+                          <Amount value={debt.balance} variant="debt" />
+                          <div className="mt-2">
+                            <Badge
+                              variant={
+                                debt.priority === "High"
+                                  ? "active"
+                                  : debt.priority === "Medium"
+                                    ? "medium"
+                                    : "low"
+                              }
+                            >
+                              {debt.priority} priority
+                            </Badge>
+                          </div>
+                        </div>
                       </div>
+
+                      {isEditing ? (
+                        <div className="mt-4 grid grid-cols-1 md:grid-cols-2 gap-4">
+                          <div>
+                            <label htmlFor={`edit-name-${debt.id}`}>
+                              Debt Name
+                            </label>
+                            <input
+                              id={`edit-name-${debt.id}`}
+                              className="input-field mt-2"
+                              value={editDraft.name}
+                              onChange={(event) =>
+                                handleEditChange("name", event.target.value)
+                              }
+                            />
+                          </div>
+                          <div>
+                            <label htmlFor={`edit-lender-${debt.id}`}>
+                              Lender
+                            </label>
+                            <input
+                              id={`edit-lender-${debt.id}`}
+                              className="input-field mt-2"
+                              value={editDraft.lender}
+                              onChange={(event) =>
+                                handleEditChange("lender", event.target.value)
+                              }
+                            />
+                          </div>
+                          <div>
+                            <label htmlFor={`edit-type-${debt.id}`}>
+                              Debt Type
+                            </label>
+                            <select
+                              id={`edit-type-${debt.id}`}
+                              className="input-field mt-2"
+                              value={editDraft.type}
+                              onChange={(event) =>
+                                handleEditChange(
+                                  "type",
+                                  event.target.value as DebtType,
+                                )
+                              }
+                            >
+                              {debtTypes.map((type) => (
+                                <option key={type} value={type}>
+                                  {type}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+                          <div>
+                            <label htmlFor={`edit-balance-${debt.id}`}>
+                              Balance
+                            </label>
+                            <input
+                              id={`edit-balance-${debt.id}`}
+                              className="input-field mt-2"
+                              type="number"
+                              step="0.01"
+                              value={editDraft.balance}
+                              onChange={(event) =>
+                                handleEditChange(
+                                  "balance",
+                                  Number(event.target.value),
+                                )
+                              }
+                            />
+                          </div>
+                          <div>
+                            <label htmlFor={`edit-rate-${debt.id}`}>
+                              Interest Rate (%)
+                            </label>
+                            <input
+                              id={`edit-rate-${debt.id}`}
+                              className="input-field mt-2"
+                              type="number"
+                              step="0.01"
+                              value={editDraft.interestRate}
+                              onChange={(event) =>
+                                handleEditChange(
+                                  "interestRate",
+                                  Number(event.target.value),
+                                )
+                              }
+                            />
+                          </div>
+                          <div>
+                            <label htmlFor={`edit-min-${debt.id}`}>
+                              Minimum Payment
+                            </label>
+                            <input
+                              id={`edit-min-${debt.id}`}
+                              className="input-field mt-2"
+                              type="number"
+                              step="0.01"
+                              value={editDraft.minimumPayment}
+                              onChange={(event) =>
+                                handleEditChange(
+                                  "minimumPayment",
+                                  Number(event.target.value),
+                                )
+                              }
+                            />
+                          </div>
+                          <div>
+                            <label htmlFor={`edit-extra-${debt.id}`}>
+                              Extra Payment
+                            </label>
+                            <input
+                              id={`edit-extra-${debt.id}`}
+                              className="input-field mt-2"
+                              type="number"
+                              step="0.01"
+                              value={editDraft.extraPayment}
+                              onChange={(event) =>
+                                handleEditChange(
+                                  "extraPayment",
+                                  Number(event.target.value),
+                                )
+                              }
+                            />
+                          </div>
+                          <div>
+                            <label htmlFor={`edit-priority-${debt.id}`}>
+                              Priority
+                            </label>
+                            <select
+                              id={`edit-priority-${debt.id}`}
+                              className="input-field mt-2"
+                              value={editDraft.priority}
+                              onChange={(event) =>
+                                handleEditChange(
+                                  "priority",
+                                  event.target.value as DebtPriority,
+                                )
+                              }
+                            >
+                              {priorityOptions.map((priority) => (
+                                <option key={priority} value={priority}>
+                                  {priority}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+                          <div className="flex flex-wrap gap-3 md:col-span-2">
+                            <button
+                              type="button"
+                              className="btn-primary"
+                              onClick={handleSaveEdit}
+                            >
+                              Save Changes
+                            </button>
+                            <button
+                              type="button"
+                              className="btn-ghost"
+                              onClick={handleCancelEdit}
+                            >
+                              Cancel
+                            </button>
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="mt-4 grid grid-cols-1 md:grid-cols-3 gap-4 text-sm text-slate-600">
+                          <div>
+                            <span className="font-semibold">APR:</span>{" "}
+                            {debt.interestRate}%
+                          </div>
+                          <div>
+                            <span className="font-semibold">Minimum:</span> $
+                            {debt.minimumPayment}
+                          </div>
+                          <div>
+                            <span className="font-semibold">Extra:</span> $
+                            {debt.extraPayment}
+                          </div>
+                          <div className="md:col-span-3 flex flex-wrap gap-3">
+                            <button
+                              type="button"
+                              className="btn-secondary"
+                              onClick={() => startEdit(debt)}
+                            >
+                              Edit Details
+                            </button>
+                            <button
+                              type="button"
+                              className="btn-danger"
+                              onClick={() => confirmDelete(debt.id)}
+                            >
+                              Delete
+                            </button>
+                            {isConfirmingDelete ? (
+                              <div className="flex flex-wrap gap-3">
+                                <Body className="text-peach-600">
+                                  Confirm delete?
+                                </Body>
+                                <button
+                                  type="button"
+                                  className="btn-danger"
+                                  onClick={() => handleDelete(debt.id)}
+                                >
+                                  Yes, delete
+                                </button>
+                                <button
+                                  type="button"
+                                  className="btn-ghost"
+                                  onClick={handleCancelDelete}
+                                >
+                                  Cancel
+                                </button>
+                              </div>
+                            ) : null}
+                          </div>
+                        </div>
+                      )}
                     </div>
-                  </div>
-                  <div className="mt-4 grid grid-cols-1 md:grid-cols-3 gap-4 text-sm text-slate-600">
-                    <div>
-                      <span className="font-semibold">APR:</span>{" "}
-                      {debt.interestRate}%
-                    </div>
-                    <div>
-                      <span className="font-semibold">Minimum:</span> $
-                      {debt.minimumPayment}
-                    </div>
-                    <div>
-                      <span className="font-semibold">Status:</span>{" "}
-                      {debt.isActive ? "On Track" : "Paused"}
-                    </div>
-                  </div>
-                </div>
-              ))}
-            </div>
+                  );
+                })}
+              </div>
+            )}
           </section>
         </div>
 
